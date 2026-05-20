@@ -1,0 +1,14 @@
+version: '3.8'
+services:
+  service-errand:
+    build: .
+    ports:
+      - "8045:3000"
+    env_file: .env
+    volumes:
+      - errand_data:/data
+    restart: unless-stopped
+
+volumes:
+  errand_data:
+    driver: local

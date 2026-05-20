@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Service Errand Handler</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin:0; padding:0; }
+    header { padding: 12px; background: #0b5; color:#002; }
+    .board { display:flex; gap:12px; padding:12px; }
+    .col { background:#f3f3f3; padding:8px; border-radius:6px; flex:1; min-height:60vh; }
+    .card { background:#fff; padding:8px; margin:8px 0; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .card small { color:#666 }
+    .controls { display:flex; gap:8px; margin-top:8px }
+    button { padding:6px 8px; border:0; border-radius:4px; background:#0b5; color:#012; cursor:pointer }
+  </style>
+</head>
+<body>
+<header>
+  <h2>Service Errand Handler — Kanban</h2>
+</header>
+<div class="board">
+  <div class="col" id="open">
+    <h3>Open</h3>
+  </div>
+  <div class="col" id="waiting">
+    <h3>Waiting</h3>
+  </div>
+  <div class="col" id="closed">
+    <h3>Closed</h3>
+  </div>
+</div>
+
+<script>
+async function fetchErrands() {
+  const res = await fetch('/api/errands');
+  return res.json();
+}
+
+function renderCard(e) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `<strong>${e.title}</strong><div><small>Machine: ${e.machineNumber||'—'} | Part: ${e.partNumber||'—'}</small></div>
+    <div>${(e.description||'').slice(0,180)}</div>
+    <div class="controls">
+      <button data-id="${e.id}" data-action="toOpen">Open</button>
+      <button data-id="${e.id}" data-action="toWaiting">Waiting</button>
+      <button data-id="${e.id}" data-action="toClosed">Closed</button>
+    </div>`;
+  el.querySelectorAll('button').forEach(b => b.addEventListener('click', async (ev) => {
+    const id = b.getAttribute('data-id');
+    const action = b.getAttribute('data-action');
+    let body = {};
+    if (action === 'toWaiting') {
+      const until = prompt('Set waitUntil (ISO date) or leave blank for 24h');
+      body.state = 'Waiting';
+      body.waitUntil = until || new Date(Date.now()+24*3600*1000).toISOString();
+    } else if (action === 'toOpen') body.state = 'Open';
+    else if (action === 'toClosed') body.state = 'Closed';
+    await fetch('/api/errands/'+id, { method: 'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    load();
+  }));
+  return el;
+}
+
+async function load() {
+  const data = await fetchErrands();
+  document.getElementById('open').querySelectorAll('.card').forEach(n => n.remove());
+  document.getElementById('waiting').querySelectorAll('.card').forEach(n => n.remove());
+  document.getElementById('closed').querySelectorAll('.card').forEach(n => n.remove());
+  for (const e of data) {
+    const card = renderCard(e);
+    const col = e.state === 'Waiting' ? 'waiting' : (e.state === 'Closed' ? 'closed' : 'open');
+    document.getElementById(col).appendChild(card);
+  }
+}
+
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

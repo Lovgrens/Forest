@@ -1,0 +1,128 @@
+Project: Service Errand Handler
+
+Overview
+A lightweight Node.js app to ingest support emails, extract machine and part numbers, synchronize with Monitor ERP (accepting self-signed SSL), manage errands through states (Open → Waiting → Closed with automatic reopen), and log/send WhatsApp messages. Single-node SQLite for persistence, deployed via Docker Compose with a mounted volume.
+
+Tech Stack
+- Node.js
+- express
+- better-sqlite3
+- axios
+- dotenv
+- node-cron
+- mailparser
+- imap-simple (optional)
+- cors
+- twilio (optional)
+
+File Structure
+- app.js        — Entry point, Express server, DB connection, worker init
+- db.js         — SQLite (better-sqlite3) helpers and queries
+- services.js   — Monitor ERP client, Email parser, WhatsApp connector, cron jobs
+- index.html    — Frontend Kanban UI (served statically)
+
+Database Schema
+Users
+- id INTEGER PRIMARY KEY AUTOINCREMENT
+- name TEXT
+- phone TEXT
+- email TEXT
+- role TEXT
+- createdAt TEXT
+
+Errands
+- id INTEGER PRIMARY KEY AUTOINCREMENT
+- title TEXT
+- description TEXT
+- machineNumber TEXT
+- partNumber TEXT
+- state TEXT CHECK(state IN ('Open','Waiting','Closed')) DEFAULT 'Open'
+- waitUntil TEXT NULL (ISO date)
+- createdAt TEXT
+- updatedAt TEXT
+- monitorId TEXT NULL
+- messages TEXT NULL (JSON array)
+- assignedTo INTEGER NULL
+
+API Endpoints
+- GET /api/errands
+- GET /api/errands/:id
+- POST /api/errands
+- PUT /api/errands/:id
+- POST /api/errands/:id/message
+- GET /api/monitor/status
+- POST /webhook/email
+- GET / (serves index.html)
+
+Background Jobs
+Email Fetcher (polling)
+- Poll an IMAP server at configurable interval.
+- Parse UNSEEN messages using mailparser.
+- Extract machine/part numbers via regex.
+- Create or update Errand records, query Monitor ERP, and optionally create Monitor tickets (CQRS: GET queries, POST commands).
+- Mark email as seen after processing.
+
+Waiting-Time Cron (hourly)
+- Find errands in 'Waiting' with waitUntil <= now.
+- Transition them to 'Open', append auto-reopen message, optionally notify via WhatsApp.
+
+Monitor ERP Integration
+- Use axios with a custom https.Agent({ rejectUnauthorized: false }) to accept self-signed certificates.
+- Provide GET for queries and POST for commands. Use env vars for credentials.
+
+Email Parsing
+- Machine regex: /(?:Machine|Mach|M|Mnr|M#)[:#\s-]*([A-Z0-9-]{3,30})/i
+- Part regex: /(?:Part|PN|Part No|Part#)[:#\s-]*([A-Z0-9\-\/]{3,40})/i
+- Fallback: token scan with nearby keyword scoring.
+
+State Machine
+- States: Open, Waiting, Closed
+- Open -> Waiting (requires waitUntil)
+- Open -> Closed
+- Waiting -> Open (manual or auto when waitUntil expires)
+- Waiting -> Closed
+- Enforced in services.js before DB updates
+
+WhatsApp Integration
+- sendWhatsApp(errandId, message): append to errand messages and, if Twilio creds present, send via Twilio WhatsApp API. Otherwise log locally.
+
+Docker Strategy
+- Single Dockerfile building a Node image.
+- docker-compose.yml defines service and a named volume `errand_data` mounted to /data.
+- Database file located at /data/errands.db.
+- Environment variables supplied via .env (or Azure settings).
+
+Environment Variables (.env.example)
+- PORT=3000
+- DB_PATH=/data/errands.db
+- MONITOR_API_URL=
+- MONITOR_API_KEY=
+- IMAP_HOST=
+- IMAP_PORT=993
+- IMAP_USER=
+- IMAP_PASS=
+- IMAP_TLS=true
+- EMAIL_POLL_MINUTES=2
+- TWILIO_ACCOUNT_SID=
+- TWILIO_AUTH_TOKEN=
+- TWILIO_WHATSAPP_FROM=
+
+Local Run
+1. Copy `.env.example` to `.env` and fill values.
+2. Build and run:
+
+   docker compose up --build
+
+3. Visit http://localhost:3000
+
+Azure Deployment Notes
+- Push image to ACR or Docker Registry.
+- Deploy to Azure App Service for Containers or ACI.
+- Mount Azure File Share to /data for persistence or use an external DB.
+- Set env vars in Azure configuration.
+
+Security Note
+- Monitor ERP self-signed certificate acceptance is enabled per requirement (rejectUnauthorized: false). This is insecure for production; recommend using proper certificates in production.
+
+Contact
+For questions or customizations (e.g., alternate email ingestion), specify preferred formats and credentials.
